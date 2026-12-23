@@ -16,6 +16,7 @@ pipeline {
 
   environment {
     APP        = 'pomodoro'
+    TEST_IMAGE = "${APP}:test-${BUILD_NUMBER}"
     APP_HOST   = 'pomodoro.zyzmo-server.com'
     REGISTRY   = 'localhost:5000'
     NOMAD_ADDR = 'http://127.0.0.1:4646'
@@ -38,28 +39,31 @@ pipeline {
 
     stage('Test') {
       steps {
-        sh 'docker build --target test -t "$APP:test-$BUILD_NUMBER" .'
+        script {
+          docker.build(env.TEST_IMAGE, '--target test .')
+        }
       }
     }
 
     stage('Package') {
       steps {
-        sh 'docker build -t "$IMAGE" .'
+        script {
+          docker.build(env.IMAGE)
+        }
       }
     }
 
     stage('Scan') {
       steps {
-        sh '''
-          docker run --rm \
-            -v /var/run/docker.sock:/var/run/docker.sock \
-            -v devplatform_trivy:/root/.cache/trivy \
-            ghcr.io/aquasecurity/trivy:0.69.3 \
-            image \
-            --severity HIGH,CRITICAL \
-            --exit-code 1 \
-            "$IMAGE"
-        '''
+        script {
+          docker.image('ghcr.io/aquasecurity/trivy:0.69.3').inside(
+            '--entrypoint= --user 0:0 ' +
+            '-v /var/run/docker.sock:/var/run/docker.sock ' +
+            '-v devplatform_trivy:/root/.cache/trivy'
+          ) {
+            sh 'trivy image --severity HIGH,CRITICAL --exit-code 1 "$IMAGE"'
+          }
+        }
       }
     }
 
@@ -69,28 +73,10 @@ pipeline {
       }
 
       steps {
-        withCredentials([
-          usernamePassword(
-            credentialsId: 'registry-ci',
-            usernameVariable: 'REG_USER',
-            passwordVariable: 'REG_PASSWORD'
-          )
-        ]) {
-          sh '''
-            set +x
-
-            DOCKER_CONFIG=$(mktemp -d) || exit 1
-            export DOCKER_CONFIG
-
-            trap 'rm -rf "$DOCKER_CONFIG"' EXIT
-
-            printf '%s' "$REG_PASSWORD" |
-              docker login "$REGISTRY" \
-                -u "$REG_USER" \
-                --password-stdin
-
-            docker push "$IMAGE"
-          '''
+        script {
+          docker.withRegistry("https://${env.REGISTRY}", 'registry-ci') {
+            docker.image(env.IMAGE).push()
+          }
         }
       }
     }
@@ -160,10 +146,14 @@ pipeline {
 
   post {
     always {
-      sh '''
-        docker image rm "$APP:test-$BUILD_NUMBER" \
-          >/dev/null 2>&1 || true
-      '''
+      script {
+        catchError(buildResult: 'SUCCESS', catchInterruptions: false, message: 'Test image cleanup failed') {
+          def testImage = docker.image(env.TEST_IMAGE)
+          if (testImage.exists()) {
+            testImage.remove()
+          }
+        }
+      }
     }
   }
 }
