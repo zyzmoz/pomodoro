@@ -22,16 +22,16 @@ pipeline {
   }
 
   stages {
-
     stage('Checkout') {
       steps {
         checkout scm
 
         script {
-          env.IMAGE = "${env.REGISTRY}/${env.APP}:${sh(
+          def shortCommit = sh(
             script: 'git rev-parse --short=12 HEAD',
             returnStdout: true
-          ).trim()}"
+          ).trim()
+          env.IMAGE = "${env.REGISTRY}/${env.APP}:${shortCommit}"
         }
       }
     }
