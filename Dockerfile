@@ -1,4 +1,4 @@
-FROM node:24-bookworm-slim as deps
+FROM node:24-bookworm-slim AS deps
 
 WORKDIR /app
 
