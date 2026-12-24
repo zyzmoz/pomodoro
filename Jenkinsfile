@@ -25,9 +25,11 @@ pipeline {
   stages {
     stage('Checkout') {
       steps {
-        checkout scm
-
         script {
+          def revision = checkout scm
+          def branchName = env.BRANCH_NAME ?: revision.GIT_BRANCH?.replaceFirst('^origin/', '')
+          env.RELEASE_BUILD = (branchName == 'master' && !env.CHANGE_ID && !env.TAG_NAME).toString()
+
           def shortCommit = sh(
             script: 'git rev-parse --short=12 HEAD',
             returnStdout: true
@@ -69,7 +71,7 @@ pipeline {
 
     stage('Publish') {
       when {
-        branch 'main'
+        environment name: 'RELEASE_BUILD', value: 'true'
       }
 
       steps {
@@ -83,7 +85,7 @@ pipeline {
 
     stage('Deploy') {
       when {
-        branch 'main'
+        environment name: 'RELEASE_BUILD', value: 'true'
       }
 
       steps {
@@ -112,7 +114,7 @@ pipeline {
 
     stage('Verify route') {
       when {
-        branch 'main'
+        environment name: 'RELEASE_BUILD', value: 'true'
       }
 
       steps {
